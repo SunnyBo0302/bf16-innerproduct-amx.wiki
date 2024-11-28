@@ -62,3 +62,13 @@ AMX를 효율적으로 사용하려면 **Intel® oneAPI DPC++/C++ Compiler (icpx
 **컴파일 예제**:
 ```bash
 icpx -O2 -march=native -o amx_program amx_vector_calculation.cpp
+
+
+---
+
+## 벡터 계산을 위한 AMX 데이터 정렬
+
+## AMX의 성능
+### 이론적 최대치는 ~~
+
+
