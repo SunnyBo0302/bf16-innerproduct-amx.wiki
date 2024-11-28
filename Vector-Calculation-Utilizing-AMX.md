@@ -60,9 +60,9 @@ AMX를 효율적으로 사용하려면 **Intel® oneAPI DPC++/C++ Compiler (icpx
 - 타일 구성 및 메모리 정렬 관리 도구 제공.
 
 **컴파일 예제**:
-```bash
-icpx -O2 -march=native -o amx_program amx_vector_calculation.cpp
-
+```
+icpx -march=native -o amx_program amx_vector_calculation.cpp
+```
 
 ---
 
