@@ -1,62 +1,60 @@
 # AMX를 활용한 벡터 계산
 
-이 문서는 **AMX(Advanced Matrix Extensions)**를 활용한 벡터 계산에 대해 설명하며, 특히 BF16 (bfloat16) 데이터 타입을 활용한 연산에 중점을 둡니다. AMX의 동작 원리, 구현 세부사항, 이론적 최대 성능, 그리고 효율적인 계산을 위한 최적화 기법에 대해 다룹니다.
-
----
+이 문서는 AMX(Advanced Matrix Extensions)를 활용한 벡터 계산에 대해 설명하며, 특히 BF16 (bfloat16) 데이터 타입을 활용한 연산에 중점을 둡니다. AMX의 동작 원리, 구현 세부사항, 이론적 최대 성능, 그리고 효율적인 계산을 위한 최적화 기법에 대해 다룹니다.
 
 ## AMX란?
 
-- *AMX (Advanced Matrix Extensions)**는 Intel에서 도입한 매트릭스 연산 가속 기술로, 하드웨어에서 직접 대규모 행렬 연산을 효율적으로 수행할 수 있도록 설계된 x86 명령어 확장입니다. **타일(Tile)**이라는 구조를 사용하여 데이터를 2차원 형태로 표현하며, 반복되는 연산의 오버헤드를 줄이는 데 탁월한 성능을 제공합니다.
-- Intel® AMX is a dedicated hardware block found on the Intel® Xeon® Scalable processor core that helps optimize and accelerate deep learning training and inferencing workloads that rely on matrix math.
-- Intel® AMX enables AI workloads to run on the CPU instead of offloading them to a discrete accelerator, providing a significant performance boost.
-- Its architecture supports BF16 (training/inference) and int8 (inference) data types and includes two main components
-- Together, these components enable Intel® AMX to store more data in each core and compute larger matrices in a single operation. Additionally, Intel® AMX is architected to be fully extensible and scalable.
+- Intel® AMX (Advanced Matrix Extensions)는 Intel에서 도입한 매트릭스 연산 가속 기술로, 하드웨어에서 직접 대규모 행렬 연산을 효율적으로 수행할 수 있도록 설계된 x86 명령어 확장입니다. 타일(Tile)이라는 구조를 사용하여 데이터를 2차원 형태로 표현하며, 반복되는 연산의 오버헤드를 줄이는데 탁월한 성능을 제공합니다.
+- AMX는 인텔 제온 스케일러블 프로세서 코어에 내장된 전용 하드웨어 블록으로, 행렬 연산에 의존하는 딥러닝 학습 및 추론 작업을 최적화하고 가속화하는 데 도움을 줍니다.
+- AMX는 AI 작업을 별도의 가속기로 오프로드하는 대신 CPU에서 실행할 수 있도록 하여 성능을 크게 향상시킵니다.
+- 이 아키텍처는 BF16(학습/추론) 및 int8(추론) 데이터 유형을 지원하며, 두 가지 주요 구성 요소로 이루어져 있습니다.
+- 이러한 구성 요소들은 Intel® AMX가 각 코어에 더 많은 데이터를 저장하고 단일 연산으로 더 큰 행렬을 계산할 수 있도록 합니다. 또한 AMX는 완전히 확장 가능하고 스케일러블하도록 설계되었습니다.
 
 ### AMX의 구성 요소
 
 ![image](https://github.com/user-attachments/assets/cd6c079c-bb85-4f1b-bc0a-dd793cffc9e4)
 
-- Intel AMX will store larger chunks of data in each core and then compute larger matrices in a single operation. The first implementation is called TMUL (tile matrix multiply unit) that comprises a grid of fused multiply-add units capable of operating on tiles. In its initial form, it implements a set of up to eight tiles (named TMM0 …TMM7), which are arrays with 16 rows of size of 64 bytes. Load a tile representing a small section from a larger image in memory, operate on that tile, and repeat with the next tile that represents the next portion of the image. When done, store the resultant tile to memory.
-- **Tiles**: These consist of eight two-dimensional registers, each 1 kilobyte in size, that store large chunks of data.
-- **Tile Matrix Multiplication (TMUL)**: TMUL is an accelerator engine attached to the tiles that performs matrix-multiply computations for AI.
-- The matrix multiplications in the TMUL instruction set compute C[M][N] += A[M][K] * B[K][N].
+- Intel AMX는 각 코어에 더 큰 데이터 조각을 저장한 다음 단일 연산으로 더 큰 행렬을 계산합니다. 첫 번째 구현은 TMUL(타일 행렬 곱셈 유닛)이라고 불리며, 타일에서 작동할 수 있는 융합 곱셈-덧셈 유닛의 그리드로 구성됩니다. 초기 형태에서는 최대 8개의 타일(TMM0 … TMM7이라고 명명된)을 구현하며, 이들은 16개의 행과 64바이트 크기의 배열로 구성되어 있습니다. 메모리에서 더 큰 이미지의 작은 부분을 나타내는 타일을 로드하고, 해당 타일에 대해 작업을 수행한 뒤, 이미지의 다음 부분을 나타내는 다음 타일로 반복합니다. 작업이 완료되면 결과 타일을 메모리에 저장합니다.
+- 타일: 각 1킬로바이트 크기로, 대량의 데이터를 저장하는 2차원 레지스터 8개로 구성됩니다.
+- 타일 행렬 곱셈(TILE MATRIX MULTIPLICATION, TMUL): TMUL은 타일에 연결된 가속 엔진으로, AI를 위한 행렬 곱셈 연산을 수행합니다.
+- TMUL 명령어 세트의 행렬 곱셈은 다음을 계산합니다: C[M][N] += A[M][K] * B[K][N].
 
 ![image 1](https://github.com/user-attachments/assets/758afc00-bc29-42b4-9982-2ba0ed583b4e)
 
-- Tile loads and stores and accelerator commands are sent to multi-cycle execution units—TMUL.
-- In simple terms, Intel AMX will store larger chunks of data in each core and then compute larger matrices in a single operation.
+- 타일 로드 및 저장과 가속기 명령은 다중 사이클 실행 유닛(TMUL)로 전송됩니다.  
+- 간단히 말해, Intel AMX는 각 코어에 더 큰 데이터 조각을 저장한 다음 단일 연산으로 더 큰 행렬을 계산합니다.  
 
 ![image 2](https://github.com/user-attachments/assets/c40cbf20-de36-4f95-a169-d875f9e429c3)
 
 ### AMX의 주요 특징
 
-- int8 및 BF16 데이터 타입에 최적화되어 있음.
-    - For AMX to accelerate your deep learning model, it needs to be in BF16 or INT8 format. You can convert your model to this optimized form using auto-mixed precision for BF16 or quantization for INT8, either natively in your framework (e.g. PyTorch* or TensorFlow*) or with open-source tools from Intel which have additional features. BF16 is an easy conversion and will generally preserve accuracy. INT8 is a more efficient data type, and you can use Intel’s open-source compression tools to preserve accuracy.
-    - INT8 is a data type used for inferencing when the precision of FP32, a single-precision floating-point format often used in AI, isn’t needed. Because the INT8 data type is lower precision, more INT8 operations can be processed per compute cycle, which is ideal for real-time applications and matrix multiplication tasks for which speed and efficiency are a priority.
-    - BF16 is a data type that delivers sufficient accuracy for most training. It can also deliver higher accuracy for inferencing if needed. It enables the training of machine learning (ML) models with nearly the same accuracy as achieved with FP32, yet it incurs only a fraction of the computational cost.
-    - Intel AMX only supports BF16 and INT8 data types, whereas FP32 data types are still supported through Intel® Advanced Vector Extensions 512 (Intel® AVX-512) instructions as found in 3rd Gen Intel Xeon processors.
+- **int8 및 BF16 데이터 타입에 최적화되어 있음**  
+    - AMX가 딥러닝 모델을 가속화하려면 모델이 BF16 또는 INT8 형식이어야 합니다. 모델을 이러한 최적화된 형식으로 변환하려면 BF16의 경우 자동 혼합 정밀도(auto-mixed precision)를, INT8의 경우 양자화(quantization)를 사용하여 변환할 수 있습니다. 이는 프레임워크(e.g. PyTorch* 또는 TensorFlow*) 내에서 네이티브로 수행하거나, 추가 기능을 제공하는 Intel의 오픈소스 도구를 통해 가능합니다. BF16은 변환이 간단하며 일반적으로 정확도를 유지합니다. INT8은 더 효율적인 데이터 타입으로, Intel의 오픈소스 압축 도구를 사용하여 정확도를 유지할 수 있습니다.  
+    - INT8은 FP32(주로 AI에서 사용되는 단일 정밀도 부동소수점 형식)의 정밀도가 필요하지 않을 때 추론에 사용되는 데이터 타입입니다. INT8 데이터 타입은 정밀도가 낮기 때문에, 계산 주기당 더 많은 INT8 연산을 처리할 수 있으며, 이는 속도와 효율성이 중요한 실시간 애플리케이션 및 행렬 곱셈 작업에 이상적입니다.  
+    - BF16은 대부분의 학습 작업에서 충분한 정확도를 제공하는 데이터 타입입니다. 필요하다면 추론 시 더 높은 정확도를 제공할 수도 있습니다. BF16은 FP32로 얻을 수 있는 것과 거의 동일한 정확도로 머신러닝(ML) 모델 학습을 가능하게 하며, 계산 비용은 극히 일부에 불과합니다.  
+    - Intel AMX는 BF16 및 INT8 데이터 타입만 지원하며, FP32 데이터 타입은 여전히 3세대 Intel Xeon 프로세서에 포함된 Intel® Advanced Vector Extensions 512 (Intel® AVX-512) 명령어를 통해 지원됩니다.  
+
     
-    ## BF16이란?
+## BF16이란?
     
-    - *BF16 (bfloat16)**은 16비트 부동소수점 형식으로, 기계 학습 및 수치 계산 작업에서 널리 사용됩니다. IEEE 754 FP32 포맷과 유사하지만, 8비트를 지수로 사용하여 FP32와 동일한 범위를 지원합니다.
+- *BF16 (bfloat16)**은 16비트 부동소수점 형식으로, 기계 학습 및 수치 계산 작업에서 널리 사용됩니다. IEEE 754 FP32 포맷과 유사하지만, 8비트를 지수로 사용하여 FP32와 동일한 범위를 지원합니다.
     
-    ### BF16의 장점
+### BF16의 장점
     
-    - 작은 메모리 크기: FP32 대비 메모리 사용량이 절감됩니다.
-    - 하드웨어 가속: AMX를 통해 고성능 매트릭스 연산 가능.
-    - 충분한 정밀도: 머신 러닝 및 벡터 계산에 적합.
+- 작은 메모리 크기: FP32 대비 메모리 사용량이 절감됩니다.
+- 충분한 정밀도: 머신 러닝 및 벡터 계산에 적합.
     
-    This is a technique for training a large neural network in which the model's parameters are stored in datatypes of different precision (most commonly floating point 16 and floating point 32) to allow it to run faster and use less memory.
+이 기술은 대형 신경망을 학습시키는 데 사용되는 기술 중 하나로, 모델의 매개변수를 서로 다른 정밀도의 데이터 타입(주로 FP16과 FP32)에 저장하여 더 빠르게 실행하고 메모리 사용량을 줄일 수 있습니다.
     
 ![image 3](https://github.com/user-attachments/assets/775d3882-2db2-4cb5-a178-516ee9e7806d)
     
-    Most models today use the single precision floating-point (FP32) data type, which requires 32 bits of memory. There are, however, two lower-precision data types, float16 and bfloat16 (BF16), which each require only 16 bits of memory. Bfloat16 is a floating-point format that occupies 16 bits of computer memory but represents the approximate dynamic range of 32-bit floating-point numbers. Bfloat16 format is as follows:
+현재 대부분의 모델은 단일 정밀도 부동소수점(FP32) 데이터 타입을 사용하며, 이는 32비트 메모리를 요구합니다. 그러나 두 가지 낮은 정밀도의 데이터 타입, float16과 bfloat16(BF16)은 각각 16비트 메모리만 요구합니다. BF16은 16비트의 컴퓨터 메모리를 차지하지만, 32비트 부동소수점 수의 동적 범위를 대략적으로 표현할 수 있는 부동소수점 형식입니다. BF16 형식은 다음과 같이 구성됩니다:
     
-    - 1 bit - sign,
-    - 8 bits - exponent,
-    - 7 bits - fraction.
+- 1비트 - 부호(sign)
+- 8비트 - 지수(exponent)
+- 7비트 - 가수(fraction)
     
-    Intel AMX accelerates deep learning workloads such as recommender systems, natural language processing, and image detection. [Classical machine learning](https://www.intel.com/content/www/us/en/developer/topic-technology/artificial-intelligence/training/machine-learning.html) workloads which use tabular data will use existing Intel AVX-512 instructions. **Many deep learning workloads are *mixed precision*, and 4th Gen Intel Xeon processors can seamlessly transition between Intel AMX and Intel AVX-512 to run code using the most efficient instruction set**.
+Intel AMX는 추천 시스템, 자연어 처리, 이미지 감지와 같은 딥러닝 워크로드를 가속화합니다. [전통적인 머신 러닝](https://www.intel.com/content/www/us/en/developer/topic-technology/artificial-intelligence/training/machine-learning.html) 워크로드에서 사용되는 표형 데이터(tabular data)는 기존의 Intel AVX-512 명령어를 사용합니다. **많은 딥러닝 워크로드는 혼합 정밀도(mixed precision)를 사용하며, 4세대 Intel Xeon 프로세서는 Intel AMX와 Intel AVX-512 사이에서 가장 효율적인 명령어 세트를 사용하도록 원활히 전환할 수 있습니다.
     
 - 행렬 데이터를 타일로 구성하여 하드웨어에서 효율적으로 처리.
 - 행렬 곱셈 및 벡터 내적 같은 연산에서 큰 성능 향상.
@@ -74,11 +72,11 @@ int8 데이터에서 AMX는 타일 기반 연산을 통해 밀집 행렬 곱셈�
 
 이 방식을 통해 AMX는 int8 데이터에서 병렬 연산을 극대화할 수 있습니다.
 
-(내용 추가) 4쌍씩 서로 내적한다는 내용
+특히, 타일 2의 서명된 8비트 정수 쌍 4개를 인접 그룹으로 묶어 타일 3의 해당 서명된 8비트 정수와 곱셈을 수행하여 4개의 중간 32비트 결과를 생성합니다. 이 4개의 결과는 타일 1의 해당 32비트 정수에 더해지며, 최종 32비트 결과는 다시 타일 1에 저장됩니다.
 
-Specifically, it multiplies groups of 4 adjacent pairs of signed 8-bit integers in tile 2 with corresponding signed 8-bit integers in tile 3, producing 4 intermediate 32-bit results. These 4 results are added to the corresponding 32-bit integer in tile 1 and the 32-bit result is stored back to tile 1. 
+타일의 바이트로 구성된 데이터를 소스/대상 누산기(accumulator)를 사용하여 점곱(dot-product)을 계산합니다. src0의 서명된 8비트 정수 쌍 4개를 인접 그룹으로 묶어 src1의 해당 서명된 8비트 정수와 곱셈을 수행하여 4개의 중간 32비트 결과를 생성합니다. 이 4개의 결과는 dst에 있는 해당 32비트 정수와 합산되며, 최종 32비트 결과는 다시 타일 dst에 저장됩니다.
 
-Compute dot-product of bytes in tiles with a source/destination accumulator. Multiply groups of 4 adjacent pairs of signed 8-bit integers in src0 with corresponding signed 8-bit integers in src1, producing 4 intermediate 32-bit results. Sum these 4 results with the corresponding 32-bit integer in dst, and store the 32-bit result back to tile dst. The shape of tile is specified in the struct of __tile1024i. The register of the tile is allocated by compiler.
+타일의 형상(shape)은 __tile1024i 구조체에서 지정됩니다. 타일 레지스터는 컴파일러에 의해 할당됩니다.
 
 ```cpp
 DEFINE DPBD(c, x, y) {
@@ -102,7 +100,7 @@ zero_tileconfig_start()
 
 ```
 
-The above instruction computes dot-product of bytes in tiles with a source/destination accumulator. Specifically, it multiplies groups of 4 adjacent pairs of signed 8-bit integers in tile 2 with corresponding signed 8-bit integers in tile 3, producing 4 intermediate 32-bit results. These 4 results are added to the corresponding 32-bit integer in tile 1 and the 32-bit result is stored back to tile 1.
+위 명령어는 타일의 바이트 데이터를 소스/대상 누산기(accumulator)를 사용하여 점곱(dot-product)을 계산합니다. 구체적으로, 타일 2의 서명된 8비트 정수 쌍 4개를 인접 그룹으로 묶어 타일 3의 해당 서명된 8비트 정수와 곱셈을 수행하여 4개의 중간 32비트 결과를 생성합니다. 이 4개의 결과는 타일 1의 해당 32비트 정수에 더해지며, 최종 32비트 결과는 다시 타일 1에 저장됩니다.
 
 ---
 
@@ -117,9 +115,9 @@ BF16 데이터에서 AMX는 float 연산에 최적화된 명령어를 사용하�
 
 BF16 연산은 대규모 벡터 거리 계산이나 신경망 추론과 같은 작업에 특히 적합합니다.
 
-(내용 추가) 2쌍씩 서로 내적한다는 내용
+BF16(16비트) 부동소수점 쌍을 src0와 src1 타일에서 점곱(dot-product)으로 계산하고, 중간 결과인 단일 정밀도(32비트) 부동소수점 요소를 dst의 요소에 누적(accumulate)하여, 최종 32비트 결과를 다시 dst 타일에 저장합니다.
 
-Compute dot-product of BF16 (16-bit) floating-point pairs in tiles src0 and src1, accumulating the intermediate single-precision (32-bit) floating-point elements with elements in dst, and store the 32-bit result back to tile dst. The shape of tile is specified in the struct of __tile1024i. The register of the tile is allocated by compiler.
+타일의 형상(shape)은 __tile1024i 구조체에서 지정되며, 타일의 레지스터는 컴파일러에 의해 할당됩니다.
 
 ```cpp
 FOR m := 0 TO dst.rows - 1
@@ -181,10 +179,9 @@ v1 v1
 
 ![image 4](https://github.com/user-attachments/assets/cff440b6-8e22-4648-8f02-8b3b8637ee20)
 
-• With this new tiled architecture and support for INT8 and BF16 data formats, Intel AMX generation-on-generation performance gains are significant. Compared to 3rd Gen Intel Xeon Scalable processors running Intel® Advanced Vector Extensions 512 Vector Neural Network Instructions (Intel® AVX-512 VNNI), 4th Gen Intel Xeon Scalable processors running Intel AMX can perform 2,048 INT8 operations per cycle, rather than 256 INT8 operations per cycle. They can also perform 1,024 BF16 operations per cycle,4 as compared to 64 FP32 operations per cycle, as shown in Figure 2.
+3세대 Intel Xeon Scalable 프로세서에서 AVX-512(Advanced Vector Extensions 512)에 비교하여, 4세대 Intel Xeon Scalable 프로세서에서 AMX의 성능이 훨씬 뛰어납니다.
 
-3.1.3 Handling of Tile Row and Column Limits
-Intel AMX operations will zero any rows and any columns beyond the dimensions specified by TILECFG. Tile operations will zero the data beyond the configured number of column bytes as each row is written. For example, with 64-byte rows and a tile configured with 10 rows and 48 columns, an operation writing dword elements would write each of the first 10 rows with 48 bytes of output/result data and zero the remaining 16 bytes in each row. Tile operations also fully zero any rows after the first 10 configured rows. When using a 1 KByte tile with 64-byte rows, there would be 16 rows, so in this example, the last 6 rows would also be zeroed. Intel AMX instructions will always obey the metadata on reads and the zeroing rules on writes, and so a subsequent XSAVE would see zeros in the appropriate locations. Tiles that are not written by Intel AMX instructions between XRSTOR and XSAVE will write back with the same image they were loaded with regardless of the value of TILECFG
+
 
 
 # References
