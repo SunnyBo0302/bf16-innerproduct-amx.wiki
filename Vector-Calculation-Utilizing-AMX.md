@@ -48,7 +48,7 @@
     
 ![image 3](https://github.com/user-attachments/assets/775d3882-2db2-4cb5-a178-516ee9e7806d)
     
-현재 대부분의 모델은 단일 정밀도 부동소수점(FP32) 데이터 타입을 사용하며, 이는 32비트 메모리를 요구합니다. 그러나 두 가지 낮은 정밀도의 데이터 타입, float16과 bfloat16(BF16)은 각각 16비트 메모리만 요구합니다. BF16은 16비트의 컴퓨터 메모리를 차지하지만, 32비트 부동소수점 수의 동적 범위를 대략적으로 표현할 수 있는 부동소수점 형식입니다. BF16 형식은 다음과 같이 구성됩니다:
+현재 대부분의 모델은 단일 정밀도 부동소수점(FP32) 데이터 타입을 사용하며, 이는 32비트 메모리를 요구합니다. 그러나 두 가지 낮은 정밀도의 데이터 타입, float16과 bfloat16(BF16)은 각각 16비트 메모리만 요구합니다. BF16은 16비트의 컴퓨터 메모리를 차지하지만, 32비트 부동소수점 수의 동적 범위를 대략적으로 표현할 수 있는 부동소수점 형식입니다. BF16 형식은 다음과 같이 구성됩니다.
     
 - 1비트 - 부호(sign)
 - 8비트 - 지수(exponent)
@@ -100,7 +100,7 @@ zero_tileconfig_start()
 
 ```
 
-위 명령어는 타일의 바이트 데이터를 소스/대상 누산기(accumulator)를 사용하여 점곱(dot-product)을 계산합니다. 구체적으로, 타일 2의 서명된 8비트 정수 쌍 4개를 인접 그룹으로 묶어 타일 3의 해당 서명된 8비트 정수와 곱셈을 수행하여 4개의 중간 32비트 결과를 생성합니다. 이 4개의 결과는 타일 1의 해당 32비트 정수에 더해지며, 최종 32비트 결과는 다시 타일 1에 저장됩니다.
+위 명령어는 타일의 바이트 데이터를 accumulator를 사용하여 dot-product 를 계산합니다. 구체적으로, 타일 2의 서명된 8비트 정수 쌍 4개를 인접 그룹으로 묶어 타일 3의 해당 서명된 8비트 정수와 곱셈을 수행하여 4개의 중간 32비트 결과를 생성합니다. 이 4개의 결과는 타일 1의 해당 32비트 정수에 더해지며, 최종 32비트 결과는 다시 타일 1에 저장됩니다.
 
 ---
 
@@ -110,12 +110,12 @@ BF16 데이터에서 AMX는 float 연산에 최적화된 명령어를 사용하�
 
 1. 타일 구성: BF16 서브 매트릭스를 저장할 수 있도록 타일 크기를 설정합니다.
 2. 데이터 변환: 필요한 경우 FP32 데이터를 BF16으로 변환한 뒤 타일에 로드합니다.
-3. 행렬 곱셈 수행: _tile_dpbf16ps() 명령어를 통해 고속 부동소수점 내적 연산을 수행합니다.
+3. 행렬 곱셈 수행: _tile_dpbf16ps() 명령어를 통해 부동소수점 내적 연산을 수행합니다.
 4. 결과 저장: 최종 결과를 FP32 또는 BF16으로 변환해 저장합니다.
 
 BF16 연산은 대규모 벡터 거리 계산이나 신경망 추론과 같은 작업에 특히 적합합니다.
 
-BF16(16비트) 부동소수점 쌍을 src0와 src1 타일에서 점곱(dot-product)으로 계산하고, 중간 결과인 단일 정밀도(32비트) 부동소수점 요소를 dst의 요소에 누적(accumulate)하여, 최종 32비트 결과를 다시 dst 타일에 저장합니다.
+BF16(16비트) 부동소수점 쌍을 src0와 src1 타일에서 dot-product으로 계산하고, 중간 결과인 단일 정밀도(32비트) 부동소수점 요소를 dst의 요소에 accumulate하여, 최종 32비트 결과를 다시 dst 타일에 저장합니다.
 
 타일의 형상(shape)은 __tile1024i 구조체에서 지정되며, 타일의 레지스터는 컴파일러에 의해 할당됩니다.
 
@@ -135,6 +135,12 @@ zero_tileconfig_start()
 ```
 
 ---
+
+![image 4](https://github.com/user-attachments/assets/cff440b6-8e22-4648-8f02-8b3b8637ee20)
+
+3세대 Intel Xeon Scalable 프로세서에서 AVX-512(Advanced Vector Extensions 512)에 비교하여, 4세대 Intel Xeon Scalable 프로세서에서 AMX의 성능이 훨씬 뛰어납니다.
+
+# AMX를 활용한 벡터 계산
 
 ## Intel 컴파일러(icpx)를 사용해야 하는 이유
 
@@ -156,9 +162,20 @@ icpx -march=native -o amx_program amx_vector_calculation.cpp
 
 ## 벡터 계산을 위한 AMX 데이터 정렬
 
-(내용 추가) 데이터를 2쌍씩 or 4쌍씩 예쁘게 정렬해야 필요한 벡터 내적값을 다 계산할 수 있다는 내용
+벡터간 거리 계산을 cosine distance 를 이용한다고 할 때, inner product를 통해 그 대소를 비교할 수 있습니다.
+이 때 AMX를 완전하게 활용하기 위해서는 데이터를 이에 맞춰 정렬해야합니다.
+
+그 이유는 tile 안에 들어갈 수 있는 데이터가 한정적이고,
+AMX의 inner product 가 수행될 때 불필요한 연산을 줄여야 하기 때문입니다.
+
+AMX는 INT8의 경우 4개씩, BF16의 경우 2개씩 set로 연산을 수행합니다.
+그리고 A * B 의 경우 A는 row-major로 접근하고, B는 column-major 로 접근합니다.
+
+따라서 BF16의 경우 다음과 같이 배열되어 있을 때 모든 연산이 필요한 연산이 됩니다.
 
 ```
+v: query vector
+d: data vector
 
 matrix A
 
@@ -168,21 +185,33 @@ v2 v2 v2 v2 v2 v2 v2 v2
 
 matrix B
 
-v1 v1 v2 v2 v3 v3 v4 v4
-v1 v1 ...
-v1 v1
-v1 v1
+d1 d1 d2 d2 d3 d3 d4 d4
+d1 d1 ...
+d1 d1
+d1 d1
+
+matrix result
+
+v1*d1 v1*d2 v1*d3 v1*d4
+v2*d1 ...
+v3*d1
+v4*d1
 
 ```
 
-(내용 추가) ## AMX의 성능 (내용 추가) ### 이론적 최대치는 ~~
-
-![image 4](https://github.com/user-attachments/assets/cff440b6-8e22-4648-8f02-8b3b8637ee20)
-
-3세대 Intel Xeon Scalable 프로세서에서 AVX-512(Advanced Vector Extensions 512)에 비교하여, 4세대 Intel Xeon Scalable 프로세서에서 AMX의 성능이 훨씬 뛰어납니다.
+이 방법으로는 BF16 로 이루어진 32차원의 벡터를 쿼리벡터 16쌍, 그리고 데이터벡터 16쌍 을 한 instruction에 내적할 수 있습니다.
 
 
+## AMX의 성능
 
+BF16 32차원 벡터를 다룬다고 할 때,
+Query 16개, Data 16개의 내적을 구하기 위해서는 다음과 같은 iteration이 필요합니다.
+
+- 단순 for-loop: 16(query) * 16(data) * 32(dimension)
+- AVX-512: 16(query) * 16(data) * 1(32 dimensions per 512B)
+- AVX-512: 1(16 queries per tile) * 1(16 data per tile) * 1(inner product)
+
+따라서 AMX는 instruction 수를 줄여 성능을 높일 수 있습니다.
 
 # References
 https://www.intel.com/content/www/us/en/products/docs/accelerator-engines/what-is-intel-amx.html?wapkw=AMX
